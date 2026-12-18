@@ -1,11 +1,4 @@
-@ServiceA_HostAddress = http://localhost:5098
+﻿@ServiceA_HostAddress = http://localhost:5098
 
 GET {{ServiceA_HostAddress}}/openapi/v1.json
 Accept: application/json
-
-###
-
-GET {{ServiceA_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###

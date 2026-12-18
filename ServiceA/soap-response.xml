@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+    <soap:Body>
+        <GetAvailabilityResponse xmlns="http://tempuri.org/">
+            <GetAvailabilityResult>
+                <ResourceId>4247-R1</ResourceId>
+                <Capacity>4267</Capacity>
+                <Remaining>4267</Remaining>
+            </GetAvailabilityResult>
+        </GetAvailabilityResponse>
+    </soap:Body>
+</soap:Envelope>

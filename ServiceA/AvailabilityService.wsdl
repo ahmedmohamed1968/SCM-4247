@@ -1,0 +1,56 @@
+<wsdl:definitions xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="http://tempuri.org/" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:http="http://schemas.microsoft.com/ws/06/2004/policy/http" xmlns:msc="http://schemas.microsoft.com/ws/2005/12/wsdl/contract" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd" xmlns:wsam="http://www.w3.org/2007/05/addressing/metadata" targetNamespace="http://tempuri.org/" name="IAvailabilitySoapService" xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/">
+  <wsdl:types>
+    <xsd:schema elementFormDefault="qualified" targetNamespace="http://tempuri.org/">
+      <xsd:element name="GetAvailability">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element minOccurs="0" maxOccurs="1" name="resourceId" type="xsd:string" />
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="GetAvailabilityResponse">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element minOccurs="0" maxOccurs="1" name="GetAvailabilityResult" type="tns:AvailabilitySoapResponse" />
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:complexType name="AvailabilitySoapResponse">
+        <xsd:sequence>
+          <xsd:element minOccurs="0" maxOccurs="1" name="ResourceId" type="xsd:string" />
+          <xsd:element minOccurs="1" maxOccurs="1" name="Capacity" type="xsd:int" />
+          <xsd:element minOccurs="1" maxOccurs="1" name="Remaining" type="xsd:int" />
+        </xsd:sequence>
+      </xsd:complexType>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="IAvailabilitySoapService_GetAvailability_InputMessage">
+    <wsdl:part name="parameters" element="tns:GetAvailability" />
+  </wsdl:message>
+  <wsdl:message name="IAvailabilitySoapService_GetAvailability_OutputMessage">
+    <wsdl:part name="parameters" element="tns:GetAvailabilityResponse" />
+  </wsdl:message>
+  <wsdl:portType name="IAvailabilitySoapService">
+    <wsdl:operation name="GetAvailability">
+      <wsdl:input message="tns:IAvailabilitySoapService_GetAvailability_InputMessage" />
+      <wsdl:output message="tns:IAvailabilitySoapService_GetAvailability_OutputMessage" />
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="BasicHttpBinding_IAvailabilitySoapService_soap" type="tns:IAvailabilitySoapService">
+    <soap:binding transport="http://schemas.xmlsoap.org/soap/http" />
+    <wsdl:operation name="GetAvailability">
+      <soap:operation soapAction="http://tempuri.org/IAvailabilitySoapService/GetAvailability" style="document" />
+      <wsdl:input>
+        <soap:body use="literal" />
+      </wsdl:input>
+      <wsdl:output>
+        <soap:body use="literal" />
+      </wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="IAvailabilitySoapService">
+    <wsdl:port name="BasicHttpBinding_IAvailabilitySoapService_soap" binding="tns:BasicHttpBinding_IAvailabilitySoapService_soap">
+      <soap:address location="http://127.0.0.1:5101/AvailabilityService.asmx" />
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

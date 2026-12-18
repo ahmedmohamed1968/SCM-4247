@@ -9,6 +9,7 @@ using SoapCore;
 using ServiceA.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using Grpc.Core;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -163,31 +164,48 @@ app.Map("/ws", async context =>
                 string? action = actionProperty.GetString();
                 string? resourceId = resourceProperty.GetString();
 
-                if (action == "subscribe" &&
-                    !string.IsNullOrWhiteSpace(resourceId))
-                {
-                    manager.Subscribe(resourceId, socket);
+            if (action == "subscribe" &&
+    !string.IsNullOrWhiteSpace(resourceId))
+{
+    try
+    {
+        var inventoryClient = context.RequestServices
+            .GetRequiredService<InventoryService.InventoryServiceClient>();
 
-                    var response = JsonSerializer.Serialize(new
-                    {
-                        type = "subscribed",
-                        resourceId = resourceId,
-                        message = "Subscription successful"
-                    });
+        await inventoryClient.GetAvailabilityAsync(
+            new AvailabilityRequest { ResourceId = resourceId });
 
-                    byte[] responseBytes = Encoding.UTF8.GetBytes(response);
+        manager.Subscribe(resourceId, socket);
 
-                    await socket.SendAsync(
-                        new ArraySegment<byte>(responseBytes),
-                        WebSocketMessageType.Text,
-                        true,
-                        CancellationToken.None
-                    );
-                }
-                else
-                {
-                    await SendError(socket, "Invalid action or resourceId");
-                }
+        var response = JsonSerializer.Serialize(new
+        {
+            type = "subscribed",
+            resourceId = resourceId,
+            message = "Subscription successful"
+        });
+
+        byte[] responseBytes = Encoding.UTF8.GetBytes(response);
+
+        await socket.SendAsync(
+            new ArraySegment<byte>(responseBytes),
+            WebSocketMessageType.Text,
+            true,
+            CancellationToken.None
+        );
+    }
+    catch (RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.NotFound)
+    {
+        await SendError(socket, "Resource not found");
+    }
+    catch (RpcException)
+    {
+        await SendError(socket, "Inventory service unavailable");
+    }
+}
+else
+{
+    await SendError(socket, "Invalid action or resourceId");
+}
             }
             catch (JsonException)
             {

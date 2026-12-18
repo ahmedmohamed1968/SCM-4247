@@ -1,12 +1,14 @@
 ﻿
 using Grpc.Core;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using ServiceB;
 
 namespace ServiceA.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class InventoryController : ControllerBase
 {
     private readonly InventoryService.InventoryServiceClient _client;
@@ -16,7 +18,6 @@ public class InventoryController : ControllerBase
         _client = client;
     }
 
-    // GET: Get availability
     [HttpGet("{resourceId}")]
     public async Task<IActionResult> GetAvailability(string resourceId)
     {
@@ -33,7 +34,6 @@ public class InventoryController : ControllerBase
         }
     }
 
-    // POST: Reserve
     [HttpPost("reserve")]
     public async Task<IActionResult> Reserve(ReservationRequest request)
     {
@@ -59,8 +59,8 @@ public class InventoryController : ControllerBase
         }
     }
 
-    // PUT: Adjust reservation
     [HttpPut("adjust")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Adjust(ReservationRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.TransactionId) ||
@@ -85,8 +85,8 @@ public class InventoryController : ControllerBase
         }
     }
 
-    // DELETE: Release reservation
     [HttpDelete("release/{transactionId}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Release(string transactionId)
     {
         if (string.IsNullOrWhiteSpace(transactionId))
@@ -96,6 +96,25 @@ public class InventoryController : ControllerBase
         {
             var response = await _client.ReleaseAsync(
                 new ReleaseRequest { TransactionId = transactionId });
+
+            if (!response.Success)
+                return BadRequest(response);
+
+            return Ok(response);
+        }
+        catch (RpcException ex)
+        {
+            return HandleGrpcError(ex);
+        }
+    }
+
+    [HttpPost("reset")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Reset()
+    {
+        try
+        {
+            var response = await _client.ResetAsync(new ResetRequest());
 
             if (!response.Success)
                 return BadRequest(response);

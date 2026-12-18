@@ -17,6 +17,9 @@ service InventoryService {
 
   rpc Release (ReleaseRequest)
       returns (OperationResponse);
+
+    rpc Reset (ResetRequest)
+        returns (OperationResponse);
 }
 
 message AvailabilityRequest {
@@ -43,4 +46,6 @@ message OperationResponse {
   bool success = 1;
   string message = 2;
   int32 remaining = 3;
+}
+message ResetRequest {
 }

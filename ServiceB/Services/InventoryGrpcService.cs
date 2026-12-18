@@ -88,5 +88,19 @@ namespace ServiceB.Services
                 Remaining = remaining
             });
         }
+
+        public override Task<OperationResponse> Reset(
+            ResetRequest request,
+            ServerCallContext context)
+        {
+            _store.Reset();
+
+            return Task.FromResult(new OperationResponse
+            {
+                Success = true,
+                Message = "Inventory reset successfully",
+                Remaining = 0
+            });
+        }
     }
 }

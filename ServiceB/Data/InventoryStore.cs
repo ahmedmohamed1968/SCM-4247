@@ -127,7 +127,6 @@ namespace ServiceB.Data
             }
         }
 
-
         public bool TryAdjust(
             string transactionId,
             string resourceId,
@@ -200,7 +199,6 @@ namespace ServiceB.Data
             }
         }
 
-
         public bool TryRelease(
             string transactionId,
             out string error,
@@ -240,6 +238,22 @@ namespace ServiceB.Data
                 remaining = resource.AvailableCapacity;
 
                 return true;
+            }
+        }
+
+        public void Reset()
+        {
+            lock (lockObject)
+            {
+                foreach (var resource in resources)
+                {
+                    resource.AvailableCapacity = resource.InitialCapacity;
+                }
+
+                foreach (var reservation in reservations)
+                {
+                    reservation.IsActive = false;
+                }
             }
         }
     }

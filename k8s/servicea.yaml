@@ -1,0 +1,53 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: servicea
+  namespace: scm-4247
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: servicea
+  template:
+    metadata:
+      labels:
+        app: servicea
+    spec:
+      containers:
+        - name: servicea
+          image: scm-4247-servicea:1.0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: ASPNETCORE_HTTP_PORTS
+              value: "8080"
+            - name: InventoryGrpc__Address
+              value: "http://serviceb:8080"
+            - name: Jwt__Key
+              valueFrom:
+                secretKeyRef:
+                  name: scm-4247-jwt
+                  key: Jwt__Key
+            - name: Jwt__Issuer
+              value: "SCM-4247"
+            - name: Jwt__Audience
+              value: "SCM-4247-Clients"
+            - name: Jwt__ExpiryMinutes
+              value: "60"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: servicea
+  namespace: scm-4247
+spec:
+  selector:
+    app: servicea
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+  type: NodePort

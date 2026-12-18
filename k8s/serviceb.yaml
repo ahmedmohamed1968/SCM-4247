@@ -1,0 +1,43 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: serviceb
+  namespace: scm-4247
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: serviceb
+  template:
+    metadata:
+      labels:
+        app: serviceb
+    spec:
+      containers:
+        - name: serviceb
+          image: scm-4247-serviceb:1.0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: grpc
+          env:
+            - name: ASPNETCORE_HTTP_PORTS
+              value: "8080"
+            - name: Kestrel__EndpointDefaults__Protocols
+              value: "Http2"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: serviceb
+  namespace: scm-4247
+spec:
+  selector:
+    app: serviceb
+  ports:
+    - name: grpc
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+  type: ClusterIP

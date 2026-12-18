@@ -1,0 +1,23 @@
+
+{
+  "assignmentNumber": 4247,
+  "project": "Retail",
+  "serviceA": "Order",
+  "serviceB": "Inventory",
+  "namespace": "scm-4247",
+  "businessRule": "Resource 1 must retain at least 2 units",
+  "resources": [
+    {
+      "id": "4247-R1",
+      "initialCapacity": 4267
+    },
+    {
+      "id": "4247-R2",
+      "initialCapacity": 4272
+    },
+    {
+      "id": "4247-R3",
+      "initialCapacity": 4277
+    }
+  ]
+}

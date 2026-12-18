@@ -1,0 +1,29 @@
+
+services:
+  serviceb:
+    build:
+      context: .
+      dockerfile: ServiceB/Dockerfile
+    container_name: scm-4247-serviceb
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Kestrel__EndpointDefaults__Protocols: "Http2"
+    ports:
+      - "5197:8080"
+
+  servicea:
+    build:
+      context: .
+      dockerfile: ServiceA/Dockerfile
+    container_name: scm-4247-servicea
+    depends_on:
+      - serviceb
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      InventoryGrpc__Address: "http://serviceb:8080"
+      Jwt__Key: ${JWT_KEY}
+      Jwt__Issuer: "SCM-4247"
+      Jwt__Audience: "SCM-4247-Clients"
+      Jwt__ExpiryMinutes: "60"
+    ports:
+      - "5098:8080"

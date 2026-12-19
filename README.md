@@ -6,17 +6,21 @@
 
 
 
-\- \*\*Assignment Number:\*\* 4247
+| Setting | Value |
 
-\- \*\*Project:\*\* Retail
+|---|---|
 
-\- \*\*Service A:\*\* Order / Transaction Service
+| Assignment Number | 4247 |
 
-\- \*\*Service B:\*\* Inventory Service
+| Project | Retail |
 
-\- \*\*Kubernetes Namespace:\*\* `scm-4247`
+| Service A | Order / Transaction Service |
 
-\- \*\*.NET Target Framework:\*\* `net11.0`
+| Service B | Inventory Service |
+
+| Kubernetes Namespace | `scm-4247` |
+
+| Target Framework | `.NET 11` |
 
 
 
@@ -38,7 +42,7 @@ Service A communicates with Service B using a strongly typed gRPC client.
 
 
 
-\## 3. Architecture
+\## 3. System Architecture
 
 
 
@@ -48,23 +52,19 @@ Service A communicates with Service B using a strongly typed gRPC client.
 
 | Service A | Transaction management | REST |
 
-| Service A | Inventory availability interface | SOAP |
+| Service A | Inventory availability | SOAP |
 
 | Service A | Real-time notifications | WebSocket |
 
 | Service B | Inventory management | gRPC |
 
-| Authentication | User authentication and authorization | JWT |
+| Authentication | Authentication and authorization | JWT |
 
 | Deployment | Containerization and orchestration | Docker / Kubernetes |
 
 
 
 \## 4. Assignment Configuration
-
-
-
-The project uses the following configuration:
 
 
 
@@ -108,11 +108,11 @@ The inventory service validates reservation operations to prevent violating this
 
 
 
-The system uses JWT bearer authentication.
+The system uses JWT Bearer authentication.
 
 
 
-Demo accounts:
+\### Demo Accounts
 
 
 
@@ -126,17 +126,25 @@ Demo accounts:
 
 
 
-\- Authenticated users can access protected transaction and inventory endpoints.
+\### Authorization Rules
 
-\- Inventory adjustment and release operations require the Admin role.
+
+
+\- Protected REST endpoints require a valid JWT.
+
+\- Inventory adjustment, release, and reset operations require the Admin role.
 
 \- Transaction update and delete operations require the Admin role.
 
 \- WebSocket connections require a valid JWT.
 
+\- Unauthorized requests return HTTP 401.
+
+\- Authenticated users without the required role receive HTTP 403.
 
 
-\*\*Security note:\*\* Demo credentials are for assignment testing only. JWT signing keys must be provided through runtime environment variables or Kubernetes Secrets. Never commit `.env` or real secrets to source control.
+
+\*\*Security Note:\*\* Demo credentials are intended for assignment testing only. JWT signing keys must be provided through runtime environment variables or Kubernetes Secrets. Never commit `.env` or real secrets to source control.
 
 
 
@@ -144,31 +152,43 @@ Demo accounts:
 
 
 
-\### REST API
+\### 6.1 REST API
 
 
 
-Base path:
+Service A exposes REST endpoints for authentication, transactions, and inventory operations.
 
 
 
-`/api`
+| Method | Endpoint | Description |
+
+|---|---|---|
+
+| POST | `/api/auth/login` | Authenticate and obtain a JWT |
+
+| POST | `/api/transactions` | Create a transaction |
+
+| GET | `/api/transactions` | Retrieve transactions |
+
+| GET | `/api/transactions/{transactionId}` | Retrieve a transaction |
+
+| PUT | `/api/transactions/{transactionId}` | Update a transaction |
+
+| DELETE | `/api/transactions/{transactionId}` | Delete a transaction |
+
+| GET | `/api/inventory/{resourceId}` | Get inventory availability |
+
+| POST | `/api/inventory/reserve` | Reserve inventory |
+
+| PUT | `/api/inventory/adjust` | Adjust a reservation |
+
+| DELETE | `/api/inventory/release/{transactionId}` | Release a reservation |
+
+| POST | `/api/inventory/reset` | Reset inventory (Admin only) |
 
 
 
-Main endpoints include:
-
-
-
-\- `POST /api/auth/login` — Authenticate and obtain a JWT.
-
-\- `/api/transactions` — Create and retrieve transactions.
-
-\- `/api/Inventory` — Inventory reservation and availability operations.
-
-
-
-Protected endpoints require:
+Protected requests use the following header:
 
 
 
@@ -176,7 +196,27 @@ Protected endpoints require:
 
 
 
-\### SOAP API
+\### OpenAPI
+
+
+
+The OpenAPI specification is available at:
+
+
+
+`/openapi/v1.json`
+
+
+
+A generated specification is also included in:
+
+
+
+`ServiceA/openapi.json`
+
+
+
+\### 6.2 SOAP API
 
 
 
@@ -196,11 +236,25 @@ WSDL:
 
 
 
-The SOAP service retrieves inventory availability through the gRPC service and returns SOAP responses or faults for invalid requests.
+The SOAP service retrieves inventory availability through the gRPC service and returns XML responses or SOAP Faults for invalid requests.
 
 
 
-\### WebSocket API
+Example SOAP files are provided in the `ServiceA` directory:
+
+
+
+\- `soap-request.xml`
+
+\- `soap-response.xml`
+
+\- `soap-fault.xml`
+
+\- `AvailabilityService.wsdl`
+
+
+
+\### 6.3 WebSocket API
 
 
 
@@ -216,7 +270,7 @@ Clients authenticate using the `access\_token` query parameter.
 
 
 
-Subscription message example:
+Example subscription message:
 
 
 
@@ -234,7 +288,11 @@ Subscription message example:
 
 
 
-The server confirms valid subscriptions and rejects unknown resource IDs.
+The server validates the requested resource before accepting a subscription.
+
+
+
+Valid subscriptions receive an acknowledgement, while unknown resources receive an error response.
 
 
 
@@ -242,11 +300,15 @@ REST transaction events are sent to subscribed clients as real-time notification
 
 
 
-\### gRPC API
+A persistent console client is available in the `WebSocketClient` project.
 
 
 
-Service B exposes typed gRPC operations for inventory availability and reservation management, including:
+\### 6.4 gRPC API
+
+
+
+Service B exposes typed gRPC operations for inventory management:
 
 
 
@@ -260,11 +322,23 @@ Service B exposes typed gRPC operations for inventory availability and reservati
 
 
 
+Protocol Buffer definition:
+
+
+
+`ServiceB/Protos/inventory.proto`
+
+
+
+Service A uses a strongly typed gRPC client to communicate with Service B.
+
+
+
 \## 7. Running the Project
 
 
 
-\### Prerequisites
+\### 7.1 Prerequisites
 
 
 
@@ -272,21 +346,25 @@ Service B exposes typed gRPC operations for inventory availability and reservati
 
 \- Docker Desktop
 
+\- Docker Compose
+
 \- Kubernetes enabled in Docker Desktop
 
 \- kubectl
 
-
-
-\### Run with Docker Compose
-
-
-
-Create a local `.env` file using `.env.example` as a template and provide a secure JWT key.
+\- PowerShell
 
 
 
-Then run:
+\### 7.2 Run with Docker Compose
+
+
+
+Create a local `.env` file using `.env.example` as a template and provide a secure JWT signing key.
+
+
+
+Build the Docker images:
 
 
 
@@ -294,13 +372,35 @@ Then run:
 
 docker compose build
 
+```
+
+
+
+Start the services:
+
+
+
+```powershell
+
 docker compose up -d
 
 ```
 
 
 
-To stop the containers:
+Check running containers:
+
+
+
+```powershell
+
+docker compose ps
+
+```
+
+
+
+Stop the containers:
 
 
 
@@ -312,7 +412,7 @@ docker compose down
 
 
 
-\### Deploy to Kubernetes
+\### 7.3 Kubernetes Deployment
 
 
 
@@ -320,27 +420,87 @@ The Kubernetes manifests are located in the `k8s` directory.
 
 
 
-The deployment uses:
+The deployment includes:
 
 
 
 \- Namespace: `scm-4247`
 
-\- Service A deployment and service
+\- Service A Deployment and Service
 
-\- Service B deployment and service
+\- Service B Deployment and Service
 
-\- Kubernetes Secret for the JWT signing key
+\- Kubernetes Secret: `scm-4247-jwt`
+
+\- Container image configurations
 
 
 
-The deployment automation script is:
+The `build-and-deploy.ps1` script automatically:
+
+
+
+1\. Builds the .NET solution.
+
+2\. Runs the .NET test command.
+
+3\. Creates the Kubernetes namespace.
+
+4\. Reads the `JWT\_KEY` value from the local `.env` file.
+
+5\. Creates or updates the Kubernetes JWT Secret.
+
+6\. Builds the Docker images.
+
+7\. Updates the Kubernetes image versions.
+
+8\. Applies the Kubernetes manifests.
+
+9\. Restarts the deployments.
+
+10\. Waits for successful rollouts and displays deployment status.
+
+
+
+\*\*Important:\*\* Make sure the local `.env` file exists and contains a valid `JWT\_KEY` before running the deployment script. The script creates or updates the Kubernetes Secret automatically. Never commit `.env`.
+
+
+
+Run the deployment script:
 
 
 
 ```powershell
 
-.\\build-and-deploy.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\build-and-deploy.ps1
+
+```
+
+
+
+Check deployment status:
+
+
+
+```powershell
+
+kubectl get deployments -n scm-4247
+
+kubectl get pods -n scm-4247
+
+kubectl get services -n scm-4247
+
+```
+
+
+
+Example port forwarding:
+
+
+
+```powershell
+
+kubectl port-forward -n scm-4247 service/servicea 5099:8080
 
 ```
 
@@ -354,33 +514,91 @@ The repository includes:
 
 
 
-\- `integration-test.ps1` — Integration tests for authentication, unauthorized access, and transaction creation.
+\- `integration-test.ps1`: Automated integration tests.
 
-\- `WebSocketClient` — Persistent console client for WebSocket subscriptions and notifications.
+\- `integration-test-results.txt`: Saved integration test output.
 
-
-
-Verified scenarios include:
+\- `WebSocketClient`: Persistent WebSocket console client.
 
 
 
-| Test | Expected Result | Status |
+\### 8.1 Automated Integration Tests
 
-|---|---|---|
 
-| Admin login | JWT returned | Passed |
 
-| Request without JWT | HTTP 401 | Passed |
+The integration test script covers:
 
-| User attempts Admin-only operation | HTTP 403 | Passed |
 
-| Create transaction | Transaction created | Passed |
 
-| Invalid WebSocket resource | Error: Resource not found | Passed |
+| Test | Expected Result |
 
-| Valid WebSocket resource | Subscription successful | Passed |
+|---|---|
 
-| REST transaction event | WebSocket notification received | Passed |
+| Admin login | JWT returned |
+
+| Request without JWT | HTTP 401 |
+
+| Create transaction through REST and gRPC | Transaction created |
+
+| Inventory reservation | Reservation created |
+
+| Inventory reset | Inventory restored |
+
+| Verify original capacities | Original capacities restored |
+
+| Release old reservation after reset | Request rejected |
+
+
+
+\### 8.2 Additional Verified Scenarios
+
+
+
+The following scenarios were also tested during development:
+
+
+
+\- User attempts an Admin-only operation and receives HTTP 403.
+
+\- Invalid WebSocket resource subscription is rejected.
+
+\- Valid WebSocket resource subscription is acknowledged.
+
+\- REST transaction creation produces a WebSocket notification.
+
+\- Invalid SOAP resource produces a SOAP Fault.
+
+\- Duplicate transaction and reservation operations are rejected.
+
+\- The minimum inventory rule is enforced.
+
+
+
+\### 8.3 Run Integration Tests
+
+
+
+Run the integration test script:
+
+
+
+```powershell
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\integration-test.ps1
+
+```
+
+
+
+To save the test output:
+
+
+
+```powershell
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\integration-test.ps1 | Tee-Object -FilePath .\\integration-test-results.txt
+
+```
 
 
 
@@ -392,49 +610,131 @@ Verified scenarios include:
 
 SCM-4247/
 
-├── ServiceA/
+|
 
-│   ├── Controllers/
+|-- ServiceA/
 
-│   ├── Data/
+|   |-- Controllers/
 
-│   ├── Services/
+|   |-- Data/
 
-│   └── Dockerfile
+|   |-- Services/
 
-├── ServiceB/
+|   |-- Dockerfile
 
-│   ├── Protos/
+|   |-- AvailabilityService.wsdl
 
-│   └── Dockerfile
+|   |-- openapi.json
 
-├── WebSocketClient/
+|   |-- soap-request.xml
 
-├── k8s/
+|   |-- soap-response.xml
 
-├── docker-compose.yml
+|   |-- soap-fault.xml
 
-├── build-and-deploy.ps1
+|
 
-├── integration-test.ps1
+|-- ServiceB/
 
-├── assignment-config.json
+|   |-- Protos/
 
-├── .env.example
+|   |-- Services/
 
-├── .gitignore
+|   |-- Dockerfile
 
-└── README.md
+|
+
+|-- WebSocketClient/
+
+|-- k8s/
+
+|-- docker-compose.yml
+
+|-- build-and-deploy.ps1
+
+|-- integration-test.ps1
+
+|-- integration-test-results.txt
+
+|-- deployment-results.txt
+
+|-- assignment-config.json
+
+|-- .env.example
+
+|-- .gitignore
+
+|-- README.md
 
 ```
 
 
 
-\## 10. Version Control
+\## 10. Main Package Versions
 
 
 
-The source code is maintained in GitHub.
+The following are the main explicitly configured package versions:
+
+
+
+| Package | Version |
+
+|---|---|
+
+| Microsoft.AspNetCore.OpenApi | 11.0.1 |
+
+| Microsoft.AspNetCore.Authentication.JwtBearer | 11.0.1 |
+
+| Microsoft.Bcl.Cryptography | 11.0.1 |
+
+| Grpc.AspNetCore | 2.76.0 |
+
+| Google.Protobuf | 3.33.2 |
+
+| Grpc.Tools | 2.76.0 |
+
+| SoapCore | 1.2.1.18 |
+
+
+
+The project targets .NET 11.
+
+
+
+\## 11. Sources of External Code and Documentation
+
+
+
+The project uses official frameworks, libraries, and documentation:
+
+
+
+\- \[.NET Documentation](https://learn.microsoft.com/en-us/dotnet/)
+
+\- \[ASP.NET Core Documentation](https://learn.microsoft.com/en-us/aspnet/core/)
+
+\- \[gRPC for .NET](https://learn.microsoft.com/en-us/aspnet/core/grpc/)
+
+\- \[Protocol Buffers Documentation](https://protobuf.dev/)
+
+\- \[Docker Documentation](https://docs.docker.com/)
+
+\- \[Kubernetes Documentation](https://kubernetes.io/docs/)
+
+\- \[JWT Documentation](https://jwt.io/introduction)
+
+
+
+Third-party dependencies are referenced through NuGet packages.
+
+
+
+\## 12. Version Control
+
+
+
+The source code is maintained using Git and hosted on GitHub.
 
 
 
@@ -443,3 +743,7 @@ Repository:
 
 
 https://github.com/ahmedmohamed1968/SCM-4247
+
+
+
+The repository contains the application source code, configuration files, Protocol Buffer definitions, deployment manifests, automation scripts, and documentation.

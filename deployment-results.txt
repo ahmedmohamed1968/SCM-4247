@@ -1,0 +1,224 @@
+Deployment run: 2026-12-19 11:48:44
+
+STEP 1: Building .NET solution...
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  WebSocketClient -> C:\Users\IP\Desktop\SCM-4247\WebSocketClient\bin\Release\net11.0\WebSocketClient.dll
+  ServiceA -> C:\Users\IP\Desktop\SCM-4247\ServiceA\bin\Release\net11.0\ServiceA.dll
+  ServiceB -> C:\Users\IP\Desktop\SCM-4247\ServiceB\bin\Release\net11.0\ServiceB.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:00.51
+
+STEP 2: Running .NET tests...
+
+STEP 3: Creating Kubernetes namespace...
+namespace/scm-4247 unchanged
+
+STEP 4: Loading JWT key from .env...
+
+STEP 5: Creating or updating Kubernetes JWT Secret...
+secret/scm-4247-jwt unchanged
+
+STEP 6: Building Docker images...
+powershell.exe : #0 building with "desktop-linux" instance using docker driver
+At line:1 char:1
++ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-and-d ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (#0 building wit...g docker driver:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 555B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for mcr.microsoft.com/dotnet/sdk:11.0
+#2 DONE 0.3s
+
+#3 [internal] load metadata for mcr.microsoft.com/dotnet/aspnet:11.0
+#3 DONE 0.3s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 107B done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 DONE 0.0s
+
+#6 [final 1/3] FROM
+mcr.microsoft.com/dotnet/aspnet:11.0@sha256:5cc5fe85eb117efd296c76547c44d24ff2aea1e90000a881f0a1c15748efda60
+#6 resolve
+mcr.microsoft.com/dotnet/aspnet:11.0@sha256:5cc5fe85eb117efd296c76547c44d24ff2aea1e90000a881f0a1c15748efda60 0.1s done
+#6 DONE 0.1s
+
+#7 [build 1/8] FROM
+mcr.microsoft.com/dotnet/sdk:11.0@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01
+#7 resolve mcr.microsoft.com/dotnet/sdk:11.0@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01
+#7 resolve mcr.microsoft.com/dotnet/sdk:11.0@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01
+0.1s done
+#7 DONE 0.1s
+
+#5 [internal] load build context
+#5 transferring context: 8.99kB 0.0s done
+#5 DONE 0.1s
+
+#8 [build 3/8] COPY [ServiceA/ServiceA.csproj, ServiceA/]
+#8 CACHED
+
+#9 [build 4/8] COPY [ServiceB/Protos/inventory.proto, ServiceB/Protos/]
+#9 CACHED
+
+#10 [build 2/8] WORKDIR /src
+#10 CACHED
+
+#11 [build 5/8] RUN dotnet restore "ServiceA/ServiceA.csproj"
+#11 CACHED
+
+#12 [build 6/8] COPY . .
+#12 DONE 0.1s
+
+#13 [build 7/8] WORKDIR /src/ServiceA
+#13 DONE 0.2s
+
+#14 [build 8/8] RUN dotnet publish "ServiceA.csproj" -c Release -o /app/publish /p:UseAppHost=false
+#14 1.448   Determining projects to restore...
+#14 1.727   All projects are up-to-date for restore.
+#14 5.006 /src/ServiceA/Program.cs(97,5): warning ASP0014: Suggest using top level route registrations instead of
+UseEndpoints (https://learn.microsoft.com/aspnet/core/diagnostics/asp0014) [/src/ServiceA/ServiceA.csproj]
+#14 5.205   ServiceA -> /src/ServiceA/bin/Release/net11.0/ServiceA.dll
+#14 5.285   ServiceA -> /app/publish/
+#14 DONE 5.4s
+
+#15 [final 2/3] WORKDIR /app
+#15 CACHED
+
+#16 [final 3/3] COPY --from=build /app/publish .
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers done
+#17 exporting manifest sha256:cd4e9969674de4a601c6efb4846f5bbab3e1393440cb2e81680d685a00da910c 0.0s done
+#17 exporting config sha256:edcae7f542633cfd61fdd9153dbd1b15c7a8456e5e689497c42dca1de532ea7f 0.0s done
+#17 exporting attestation manifest sha256:f5fc90bb466968f308a8b7a98b4bc394d58487119bc3ca8448b89116fa12c42e
+#17 exporting attestation manifest sha256:f5fc90bb466968f308a8b7a98b4bc394d58487119bc3ca8448b89116fa12c42e 0.1s done
+#17 exporting manifest list sha256:8cae4e46902e36c8a28ceb9fa12635761f36f21fdac51b70cd7091028ca5636b 0.1s done
+#17 naming to docker.io/library/scm-4247-servicea:1.0.1
+#17 naming to docker.io/library/scm-4247-servicea:1.0.1 done
+#17 unpacking to docker.io/library/scm-4247-servicea:1.0.1 0.0s done
+#17 DONE 0.3s
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 540B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for mcr.microsoft.com/dotnet/sdk:11.0
+#2 ...
+
+#3 [internal] load metadata for mcr.microsoft.com/dotnet/aspnet:11.0
+#3 DONE 0.2s
+
+#2 [internal] load metadata for mcr.microsoft.com/dotnet/sdk:11.0
+#2 DONE 0.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 107B done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 DONE 0.0s
+
+#6 [build 1/8] FROM
+mcr.microsoft.com/dotnet/sdk:11.0@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01
+#6 resolve mcr.microsoft.com/dotnet/sdk:11.0@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01
+0.1s done
+#6 DONE 0.1s
+
+#7 [final 1/3] FROM
+mcr.microsoft.com/dotnet/aspnet:11.0@sha256:5cc5fe85eb117efd296c76547c44d24ff2aea1e90000a881f0a1c15748efda60
+#7 resolve
+mcr.microsoft.com/dotnet/aspnet:11.0@sha256:5cc5fe85eb117efd296c76547c44d24ff2aea1e90000a881f0a1c15748efda60 0.1s done
+#7 DONE 0.1s
+
+#5 [internal] load build context
+#5 transferring context: 12.69kB 0.0s done
+#5 DONE 0.1s
+
+#8 [build 2/8] WORKDIR /src
+#8 CACHED
+
+#9 [build 3/8] COPY [ServiceB/ServiceB.csproj, ServiceB/]
+#9 CACHED
+
+#10 [build 4/8] COPY [ServiceB/Protos/, ServiceB/Protos/]
+#10 CACHED
+
+#11 [build 5/8] RUN dotnet restore "ServiceB/ServiceB.csproj"
+#11 CACHED
+
+#12 [build 6/8] COPY . .
+#12 DONE 0.1s
+
+#13 [build 7/8] WORKDIR /src/ServiceB
+#13 DONE 0.2s
+
+#14 [build 8/8] RUN dotnet publish "ServiceB.csproj" -c Release -o /app/publish /p:UseAppHost=false
+#14 1.440   Determining projects to restore...
+#14 1.758   All projects are up-to-date for restore.
+#14 4.796   ServiceB -> /src/ServiceB/bin/Release/net11.0/ServiceB.dll
+#14 4.837   ServiceB -> /app/publish/
+#14 DONE 5.0s
+
+#15 [final 2/3] WORKDIR /app
+#15 CACHED
+
+#16 [final 3/3] COPY --from=build /app/publish .
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers done
+#17 exporting manifest sha256:57c8f0ec2594dd136a6c44cec6f598b746a8352811f78bfabbbf2349426f07b1 done
+#17 exporting config sha256:4dc1e3778bb33fe7c9d09c044320318edbb8ab296c73af5d42d1a12162bc0781 done
+#17 exporting attestation manifest sha256:07bf5621a6f12c1921b536efd7495f781a446fd06fee531ab8ffd06316a257e8
+#17 exporting attestation manifest sha256:07bf5621a6f12c1921b536efd7495f781a446fd06fee531ab8ffd06316a257e8 0.1s done
+#17 exporting manifest list sha256:8e3e096c43237046917bd4efcdc9211c488cd59d67d6f1c5933014f3b466259c 0.1s done
+#17 naming to docker.io/library/scm-4247-serviceb:1.0.1
+#17 naming to docker.io/library/scm-4247-serviceb:1.0.1 0.0s done
+#17 unpacking to docker.io/library/scm-4247-serviceb:1.0.1 0.0s done
+#17 DONE 0.3s
+
+STEP 7: Updating Kubernetes image versions...
+
+STEP 8: Applying Kubernetes services...
+deployment.apps/serviceb unchanged
+service/serviceb unchanged
+deployment.apps/servicea unchanged
+service/servicea unchanged
+
+STEP 9: Restarting Kubernetes deployments...
+deployment.apps/serviceb restarted
+deployment.apps/servicea restarted
+
+STEP 10: Waiting for deployments...
+Waiting for deployment "serviceb" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "serviceb" rollout to finish: 1 old replicas are pending termination...
+deployment "serviceb" successfully rolled out
+deployment "servicea" successfully rolled out
+
+Deployment completed successfully!
+
+Final Deployment Status:
+NAME       READY   UP-TO-DATE   AVAILABLE   AGE
+servicea   1/1     1            1           21h
+serviceb   1/1     1            1           21h
+
+Final Pods Status:
+NAME                        READY   STATUS      RESTARTS   AGE
+servicea-5bc5776b44-9fjvb   1/1     Running     0          1s
+servicea-5ccf6cb497-hnqbg   0/1     Completed   0          41s
+serviceb-5bccfbc774-8xlv8   1/1     Running     0          1s
+serviceb-dcb89f85f-s8xdd    0/1     Completed   0          41s

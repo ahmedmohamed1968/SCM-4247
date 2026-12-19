@@ -79,7 +79,11 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 
-builder.Services.AddOpenApi();
+// OpenAPI with request and response examples
+builder.Services.AddOpenApi(options =>
+{
+    options.AddOperationTransformer(OpenApiExamples.Transform);
+});
 
 var app = builder.Build();
 

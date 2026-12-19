@@ -1,9 +1,10 @@
 
 $ErrorActionPreference = "Stop"
 
-$BaseUrl = "http://127.0.0.1:5101"
+$BaseUrl = "http://127.0.0.1:5098"
 
-Write-Host "TEST 1: Login as Admin"
+
+Write-Host "`nTEST 1: Login as Admin" -ForegroundColor Cyan
 
 $loginBody = @{
     username = "admin"
@@ -24,25 +25,38 @@ $headers = @{
     Authorization = "Bearer $($login.token)"
 }
 
-Write-Host "PASS: Admin login"
+Write-Host "PASS: Admin login" -ForegroundColor Green
 
-Write-Host "TEST 2: Reject request without JWT"
+
+Write-Host "`nTEST 2: Reject request without JWT" -ForegroundColor Cyan
+
+$status = 0
 
 try {
-    Invoke-RestMethod -Uri "$BaseUrl/api/transactions" -Method Get
-    throw "Unauthorized request was accepted"
+    Invoke-WebRequest `
+        -Uri "$BaseUrl/api/transactions" `
+        -Method Get `
+        -ErrorAction Stop | Out-Null
+
+    $status = 200
 }
 catch {
-    $status = [int]$_.Exception.Response.StatusCode
-
-    if ($status -ne 401) {
+    if ($null -ne $_.Exception.Response) {
+        $status = [int]$_.Exception.Response.StatusCode
+    }
+    else {
         throw
     }
-
-    Write-Host "PASS: Unauthorized request rejected with 401"
 }
 
-Write-Host "TEST 3: Reject inventory reservation for normal user"
+if ($status -ne 401) {
+    throw "Expected HTTP 401, but received HTTP $status"
+}
+
+Write-Host "PASS: Unauthorized request rejected with 401" -ForegroundColor Green
+
+
+Write-Host "`nTEST 3: Reject inventory reservation for normal user" -ForegroundColor Cyan
 
 $userLoginBody = @{
     username = "user"
@@ -69,7 +83,7 @@ $userReservationBody = @{
     quantity = 1
 } | ConvertTo-Json
 
-$userReservationRejected = $false
+$status = 0
 
 try {
     Invoke-RestMethod `
@@ -77,26 +91,28 @@ try {
         -Method Post `
         -Headers $userHeaders `
         -ContentType "application/json" `
-        -Body $userReservationBody
+        -Body $userReservationBody `
+        -ErrorAction Stop | Out-Null
+
+    $status = 200
 }
 catch {
-    $status = [int]$_.Exception.Response.StatusCode
-
-    if ($status -eq 403) {
-        $userReservationRejected = $true
+    if ($null -ne $_.Exception.Response) {
+        $status = [int]$_.Exception.Response.StatusCode
     }
     else {
         throw
     }
 }
 
-if (-not $userReservationRejected) {
-    throw "Normal user was allowed to reserve inventory"
+if ($status -ne 403) {
+    throw "Expected HTTP 403, but received HTTP $status"
 }
 
-Write-Host "PASS: Normal user rejected with 403"
+Write-Host "PASS: Normal user rejected with 403" -ForegroundColor Green
 
-Write-Host "TEST 4: Create transaction through REST and gRPC"
+
+Write-Host "`nTEST 4: Create transaction through REST and gRPC" -ForegroundColor Cyan
 
 $transactionId = "TEST-" + [guid]::NewGuid().ToString("N").Substring(0,8)
 
@@ -117,10 +133,11 @@ if ($result.status -ne "Active") {
     throw "Transaction creation test failed"
 }
 
-Write-Host "PASS: Transaction created successfully"
+Write-Host "PASS: Transaction created successfully" -ForegroundColor Green
 Write-Host "Transaction ID: $transactionId"
 
-Write-Host "TEST 5: Create inventory reservation before Reset"
+
+Write-Host "`nTEST 5: Create inventory reservation before Reset" -ForegroundColor Cyan
 
 $resetTransactionId = "RESET-" + [guid]::NewGuid().ToString("N").Substring(0,8)
 
@@ -141,9 +158,10 @@ if (-not $reservation.success) {
     throw "Inventory reservation test failed"
 }
 
-Write-Host "PASS: Admin inventory reservation created"
+Write-Host "PASS: Admin inventory reservation created" -ForegroundColor Green
 
-Write-Host "TEST 6: Reset inventory"
+
+Write-Host "`nTEST 6: Reset inventory" -ForegroundColor Cyan
 
 $reset = Invoke-RestMethod `
     -Uri "$BaseUrl/api/inventory/reset" `
@@ -154,9 +172,10 @@ if (-not $reset.success) {
     throw "Inventory Reset test failed"
 }
 
-Write-Host "PASS: Inventory Reset successful"
+Write-Host "PASS: Inventory Reset successful" -ForegroundColor Green
 
-Write-Host "TEST 7: Verify original capacities"
+
+Write-Host "`nTEST 7: Verify original capacities" -ForegroundColor Cyan
 
 $expectedCapacities = @{
     "4247-R1" = 4267
@@ -175,33 +194,36 @@ foreach ($resourceId in $expectedCapacities.Keys) {
     }
 }
 
-Write-Host "PASS: All inventory capacities restored"
+Write-Host "PASS: All inventory capacities restored" -ForegroundColor Green
 
-Write-Host "TEST 8: Verify old reservation was deactivated"
 
-$releaseFailedAsExpected = $false
+Write-Host "`nTEST 8: Verify old reservation was deactivated" -ForegroundColor Cyan
+
+$status = 0
 
 try {
     Invoke-RestMethod `
         -Uri "$BaseUrl/api/inventory/release/$resetTransactionId" `
         -Method Delete `
-        -Headers $headers
+        -Headers $headers `
+        -ErrorAction Stop | Out-Null
+
+    $status = 200
 }
 catch {
-    $status = [int]$_.Exception.Response.StatusCode
-
-    if ($status -eq 400) {
-        $releaseFailedAsExpected = $true
+    if ($null -ne $_.Exception.Response) {
+        $status = [int]$_.Exception.Response.StatusCode
     }
     else {
         throw
     }
 }
 
-if (-not $releaseFailedAsExpected) {
-    throw "Old reservation was not deactivated by Reset"
+if ($status -ne 400) {
+    throw "Expected HTTP 400, but received HTTP $status"
 }
 
-Write-Host "PASS: Old reservation cannot be released after Reset"
+Write-Host "PASS: Old reservation cannot be released after Reset" -ForegroundColor Green
 
-Write-Host "ALL 8 INTEGRATION TESTS PASSED"
+
+Write-Host "`nALL 8 INTEGRATION TESTS PASSED" -ForegroundColor Green

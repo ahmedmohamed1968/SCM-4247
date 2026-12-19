@@ -1,7 +1,8 @@
 
 $ErrorActionPreference = "Stop"
 
-$Version = "1.0.1"
+$ServiceAVersion = "1.0.3"
+$ServiceBVersion = "1.0.1"
 $Namespace = "scm-4247"
 
 Write-Host "`nSTEP 1: Building .NET solution..." -ForegroundColor Cyan
@@ -67,12 +68,12 @@ $secretYaml = $null
 
 Write-Host "`nSTEP 6: Building Docker images..." -ForegroundColor Cyan
 
-docker build -f .\ServiceA\Dockerfile -t "scm-4247-servicea:$Version" .
+docker build -f .\ServiceA\Dockerfile -t "scm-4247-servicea:$ServiceAVersion" .
 if ($LASTEXITCODE -ne 0) {
     throw "ServiceA Docker build failed"
 }
 
-docker build -f .\ServiceB\Dockerfile -t "scm-4247-serviceb:$Version" .
+docker build -f .\ServiceB\Dockerfile -t "scm-4247-serviceb:$ServiceBVersion" .
 if ($LASTEXITCODE -ne 0) {
     throw "ServiceB Docker build failed"
 }
@@ -99,13 +100,13 @@ if ([regex]::Matches($serviceBContent, $patternB).Count -ne 1) {
 $serviceAContent = [regex]::Replace(
     $serviceAContent,
     $patternA,
-    "image: scm-4247-servicea:$Version"
+    "image: scm-4247-servicea:$ServiceAVersion"
 )
 
 $serviceBContent = [regex]::Replace(
     $serviceBContent,
     $patternB,
-    "image: scm-4247-serviceb:$Version"
+    "image: scm-4247-serviceb:$ServiceBVersion"
 )
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)

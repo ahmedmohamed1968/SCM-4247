@@ -1,4 +1,4 @@
-
+﻿
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: servicea
-          image: scm-4247-servicea:1.0.1
+          image: scm-4247-servicea:1.0.3
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
@@ -51,3 +51,4 @@ spec:
       port: 8080
       targetPort: 8080
   type: NodePort
+

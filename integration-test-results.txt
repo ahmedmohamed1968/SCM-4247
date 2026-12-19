@@ -1,19 +1,29 @@
-Integration Test Run: 2026-12-19 12:55:58
+Integration Test Run - 2026-12-19 16:38:26
+
 TEST 1: Login as Admin
 PASS: Admin login
+
 TEST 2: Reject request without JWT
 PASS: Unauthorized request rejected with 401
+
 TEST 3: Reject inventory reservation for normal user
 PASS: Normal user rejected with 403
+
 TEST 4: Create transaction through REST and gRPC
 PASS: Transaction created successfully
-Transaction ID: TEST-69d52fdf
+Transaction ID: TEST-f18bcee6
+
 TEST 5: Create inventory reservation before Reset
 PASS: Admin inventory reservation created
+
 TEST 6: Reset inventory
 PASS: Inventory Reset successful
+
 TEST 7: Verify original capacities
 PASS: All inventory capacities restored
+
 TEST 8: Verify old reservation was deactivated
 PASS: Old reservation cannot be released after Reset
+
 ALL 8 INTEGRATION TESTS PASSED
+Integration Test Exit Code: 0

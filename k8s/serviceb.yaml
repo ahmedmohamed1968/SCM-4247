@@ -1,4 +1,4 @@
-
+﻿
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: serviceb
-          image: scm-4247-serviceb:1.0.1
+          image: scm-4247-serviceb:1.0.2
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080

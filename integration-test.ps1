@@ -1,7 +1,7 @@
 
 $ErrorActionPreference = "Stop"
 
-$BaseUrl = "http://127.0.0.1:5098"
+if ($env:SCM_BASE_URL) { $BaseUrl = $env:SCM_BASE_URL } else { $BaseUrl = "http://127.0.0.1:5098" }
 
 
 Write-Host "`nTEST 1: Login as Admin" -ForegroundColor Cyan

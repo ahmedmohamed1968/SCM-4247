@@ -4,7 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 
-const string baseUrl = "http://localhost:5100";
+const string baseUrl = "http://localhost:5098";
 const string resourceId = "4247-R1";
 
 using var httpClient = new HttpClient();
@@ -43,7 +43,7 @@ Console.WriteLine("Login successful.");
 using var socket = new ClientWebSocket();
 
 var wsUri = new Uri(
-    $"ws://localhost:5099/ws?access_token={Uri.EscapeDataString(token)}"
+    $"ws://localhost:5098/ws?access_token={Uri.EscapeDataString(token)}"
 );
 
 try
@@ -121,3 +121,4 @@ finally
         );
     }
 }
+

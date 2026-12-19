@@ -132,7 +132,7 @@ The system uses JWT Bearer authentication.
 
 \- Protected REST endpoints require a valid JWT.
 
-\- Inventory adjustment, release, and reset operations require the Admin role.
+\- Inventory reservation, adjustment, release, and reset operations require the Admin role.
 
 \- Transaction update and delete operations require the Admin role.
 
@@ -178,7 +178,7 @@ Service A exposes REST endpoints for authentication, transactions, and inventory
 
 | GET | `/api/inventory/{resourceId}` | Get inventory availability |
 
-| POST | `/api/inventory/reserve` | Reserve inventory |
+| POST | `/api/inventory/reserve` | Reserve inventory (Admin only) |
 
 | PUT | `/api/inventory/adjust` | Adjust a reservation |
 
@@ -526,7 +526,7 @@ The repository includes:
 
 
 
-The integration test script covers:
+The integration test script covers the following eight scenarios:
 
 
 
@@ -538,15 +538,21 @@ The integration test script covers:
 
 | Request without JWT | HTTP 401 |
 
+| Normal user attempts inventory reservation | HTTP 403 |
+
 | Create transaction through REST and gRPC | Transaction created |
 
-| Inventory reservation | Reservation created |
+| Admin inventory reservation | Reservation created |
 
 | Inventory reset | Inventory restored |
 
 | Verify original capacities | Original capacities restored |
 
 | Release old reservation after reset | Request rejected |
+
+
+
+\*\*Latest Test Result:\*\* All 8 integration tests passed successfully.
 
 
 
@@ -596,9 +602,13 @@ To save the test output:
 
 ```powershell
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\integration-test.ps1 | Tee-Object -FilePath .\\integration-test-results.txt
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\integration-test.ps1 2>\&1 | Tee-Object -FilePath .\\integration-test-results.txt
 
 ```
+
+
+
+Both Service A and Service B must be running before executing the integration tests.
 
 
 

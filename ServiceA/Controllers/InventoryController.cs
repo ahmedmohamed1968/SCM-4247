@@ -35,6 +35,7 @@ public class InventoryController : ControllerBase
     }
 
     [HttpPost("reserve")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Reserve(ReservationRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.TransactionId) ||

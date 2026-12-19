@@ -1,0 +1,1482 @@
+
+========================================
+FILE: .\ServiceA\Program.cs
+========================================
+
+using ServiceA.Data;
+using ServiceB;
+using Microsoft.Extensions.DependencyInjection;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using SoapCore;
+using ServiceA.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using Grpc.Core;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var jwtSettings = builder.Configuration.GetSection("Jwt");
+
+var jwtKey = jwtSettings["Key"]
+    ?? throw new InvalidOperationException("JWT Key is missing.");
+
+var jwtIssuer = jwtSettings["Issuer"]
+    ?? throw new InvalidOperationException("JWT Issuer is missing.");
+
+var jwtAudience = jwtSettings["Audience"]
+    ?? throw new InvalidOperationException("JWT Audience is missing.");
+
+builder.Services.AddControllers();
+
+builder.Services.AddSoapCore();
+builder.Services.AddSingleton<AvailabilitySoapService>();
+builder.Services.AddSingleton<TransactionStore>();
+builder.Services.AddSingleton<ServiceA.Data.WebSocketManager>();
+
+var inventoryAddress = builder.Configuration["InventoryGrpc:Address"]
+    ?? "https://localhost:7091";
+
+builder.Services.AddGrpcClient<InventoryService.InventoryServiceClient>(options =>
+{
+    options.Address = new Uri(inventoryAddress);
+});
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
+
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
+
+            ValidateLifetime = true,
+
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(jwtKey)),
+
+            ClockSkew = TimeSpan.Zero
+        };
+
+        // Read JWT from query string for WebSocket connections
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var token = context.Request.Query["access_token"];
+
+                if (!string.IsNullOrEmpty(token) &&
+                    context.HttpContext.Request.Path.StartsWithSegments("/ws"))
+                {
+                    context.Token = token;
+                }
+
+                return Task.CompletedTask;
+            }
+        };
+    });
+
+builder.Services.AddAuthorization();
+
+// OpenAPI with request and response examples
+builder.Services.AddOpenApi(options =>
+{
+    options.AddOperationTransformer(OpenApiExamples.Transform);
+});
+
+var app = builder.Build();
+
+// OpenAPI is available in all environments
+app.MapOpenApi();
+
+app.UseWebSockets();
+
+app.UseHttpsRedirection();
+app.UseRouting();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.UseEndpoints(endpoints =>
+{
+    endpoints.UseSoapEndpoint<AvailabilitySoapService>(
+        "/AvailabilityService.asmx",
+        new SoapEncoderOptions(),
+        SoapSerializer.XmlSerializer
+    );
+});
+
+// WebSocket Endpoint
+app.Map("/ws", async context =>
+{
+    if (!context.User.Identity?.IsAuthenticated ?? true)
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return;
+    }
+
+    if (!context.WebSockets.IsWebSocketRequest)
+    {
+        context.Response.StatusCode = 400;
+        return;
+    }
+
+    var manager = context.RequestServices
+        .GetRequiredService<ServiceA.Data.WebSocketManager>();
+
+    using var socket = await context.WebSockets.AcceptWebSocketAsync();
+
+    var buffer = new byte[4096];
+
+    try
+    {
+        while (socket.State == WebSocketState.Open)
+        {
+            var result = await socket.ReceiveAsync(
+                new ArraySegment<byte>(buffer),
+                CancellationToken.None
+            );
+
+            if (result.MessageType == WebSocketMessageType.Close)
+                break;
+
+            if (result.MessageType != WebSocketMessageType.Text)
+                continue;
+
+            string message = Encoding.UTF8.GetString(
+                buffer,
+                0,
+                result.Count
+            );
+
+            try
+            {
+                using var document = JsonDocument.Parse(message);
+
+                var root = document.RootElement;
+
+                if (!root.TryGetProperty("action", out var actionProperty) ||
+                    !root.TryGetProperty("resourceId", out var resourceProperty))
+                {
+                    await SendError(socket, "Missing action or resourceId");
+                    continue;
+                }
+
+                string? action = actionProperty.GetString();
+                string? resourceId = resourceProperty.GetString();
+
+                if (action == "subscribe" &&
+                    !string.IsNullOrWhiteSpace(resourceId))
+                {
+                    try
+                    {
+                        var inventoryClient = context.RequestServices
+                            .GetRequiredService<InventoryService.InventoryServiceClient>();
+
+                        await inventoryClient.GetAvailabilityAsync(
+                            new AvailabilityRequest { ResourceId = resourceId });
+
+                        manager.Subscribe(resourceId, socket);
+
+                        var response = JsonSerializer.Serialize(new
+                        {
+                            type = "subscribed",
+                            resourceId = resourceId,
+                            message = "Subscription successful"
+                        });
+
+                        byte[] responseBytes = Encoding.UTF8.GetBytes(response);
+
+                        await socket.SendAsync(
+                            new ArraySegment<byte>(responseBytes),
+                            WebSocketMessageType.Text,
+                            true,
+                            CancellationToken.None
+                        );
+                    }
+                    catch (RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.NotFound)
+                    {
+                        await SendError(socket, "Resource not found");
+                    }
+                    catch (RpcException)
+                    {
+                        await SendError(socket, "Inventory service unavailable");
+                    }
+                }
+                else
+                {
+                    await SendError(socket, "Invalid action or resourceId");
+                }
+            }
+            catch (JsonException)
+            {
+                await SendError(socket, "Invalid JSON message");
+            }
+        }
+    }
+    finally
+    {
+        manager.Remove(socket);
+
+        if (socket.State == WebSocketState.Open ||
+            socket.State == WebSocketState.CloseReceived)
+        {
+            await socket.CloseAsync(
+                WebSocketCloseStatus.NormalClosure,
+                "Connection closed",
+                CancellationToken.None
+            );
+        }
+    }
+});
+
+app.MapControllers();
+
+app.Run();
+
+static async Task SendError(WebSocket socket, string message)
+{
+    var error = JsonSerializer.Serialize(new
+    {
+        type = "error",
+        message = message
+    });
+
+    byte[] bytes = Encoding.UTF8.GetBytes(error);
+
+    await socket.SendAsync(
+        new ArraySegment<byte>(bytes),
+        WebSocketMessageType.Text,
+        true,
+        CancellationToken.None
+    );
+}
+
+
+========================================
+FILE: .\ServiceB\Program.cs
+========================================
+using ServiceB.Services;
+using ServiceB.Data;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddGrpc();
+builder.Services.AddSingleton<InventoryStore>();
+
+var app = builder.Build();
+
+app.MapGrpcService<InventoryGrpcService>();
+
+app.MapGet("/", () => "Communication with gRPC endpoints must be made through a gRPC client.");
+
+app.Run();
+
+
+========================================
+FILE: .\WebSocketClient\Program.cs
+========================================
+
+using System.Net.WebSockets;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+
+const string baseUrl = "http://localhost:5098";
+const string resourceId = "4247-R1";
+
+using var httpClient = new HttpClient();
+
+Console.WriteLine("=== SCM-4247 WebSocket Client ===");
+
+// 1. Login and get JWT
+var loginResponse = await httpClient.PostAsJsonAsync(
+    $"{baseUrl}/api/auth/login",
+    new { username = "admin", password = "admin123" }
+);
+
+if (!loginResponse.IsSuccessStatusCode)
+{
+    Console.WriteLine($"Login failed: {loginResponse.StatusCode}");
+    return;
+}
+
+var loginJson = await loginResponse.Content.ReadAsStringAsync();
+
+using var loginDocument = JsonDocument.Parse(loginJson);
+
+var token = loginDocument.RootElement
+    .GetProperty("token")
+    .GetString();
+
+if (string.IsNullOrWhiteSpace(token))
+{
+    Console.WriteLine("Could not retrieve JWT.");
+    return;
+}
+
+Console.WriteLine("Login successful.");
+
+// 2. Connect using JWT
+using var socket = new ClientWebSocket();
+
+var wsUri = new Uri(
+    $"ws://localhost:5098/ws?access_token={Uri.EscapeDataString(token)}"
+);
+
+try
+{
+    await socket.ConnectAsync(wsUri, CancellationToken.None);
+    Console.WriteLine("WebSocket connected.");
+
+    // 3. Subscribe to resource
+    var subscribeMessage = JsonSerializer.Serialize(new
+    {
+        action = "subscribe",
+        resourceId = resourceId
+    });
+
+    var messageBytes = Encoding.UTF8.GetBytes(subscribeMessage);
+
+    await socket.SendAsync(
+        new ArraySegment<byte>(messageBytes),
+        WebSocketMessageType.Text,
+        true,
+        CancellationToken.None
+    );
+
+    Console.WriteLine($"Subscribed to {resourceId}.");
+    Console.WriteLine("Waiting for notifications. Press Ctrl+C to stop.");
+
+    // 4. Keep receiving messages
+    var buffer = new byte[4096];
+
+    while (socket.State == WebSocketState.Open)
+    {
+        using var messageStream = new MemoryStream();
+
+        WebSocketReceiveResult result;
+
+        do
+        {
+            result = await socket.ReceiveAsync(
+                new ArraySegment<byte>(buffer),
+                CancellationToken.None
+            );
+
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                Console.WriteLine("Server closed the connection.");
+                break;
+            }
+
+            messageStream.Write(buffer, 0, result.Count);
+
+        } while (!result.EndOfMessage);
+
+        if (result.MessageType == WebSocketMessageType.Close)
+            break;
+
+        var receivedMessage = Encoding.UTF8.GetString(
+            messageStream.ToArray()
+        );
+
+        Console.WriteLine($"\nReceived: {receivedMessage}");
+    }
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"WebSocket error: {ex.Message}");
+}
+finally
+{
+    if (socket.State == WebSocketState.Open)
+    {
+        await socket.CloseAsync(
+            WebSocketCloseStatus.NormalClosure,
+            "Client stopped",
+            CancellationToken.None
+        );
+    }
+}
+
+
+
+========================================
+FILE: C:\Users\IP\Desktop\SCM-4247\ServiceA\Controllers\AuthController.cs
+========================================
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+
+namespace ServiceA.Controllers
+{
+    [ApiController]
+    [Route("api/[controller]")]
+    public class AuthController : ControllerBase
+    {
+        private readonly IConfiguration _configuration;
+
+        public AuthController(IConfiguration configuration)
+        {
+            _configuration = configuration;
+        }
+
+        [AllowAnonymous]
+        [HttpPost("login")]
+        public IActionResult Login(LoginRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.Username) ||
+                string.IsNullOrWhiteSpace(request.Password))
+            {
+                return BadRequest("Username and password are required.");
+            }
+
+            // Demo users for the SCM assignment only.
+            string role;
+
+            if (request.Username == "admin" &&
+                request.Password == "admin123")
+            {
+                role = "Admin";
+            }
+            else if (request.Username == "user" &&
+                     request.Password == "user123")
+            {
+                role = "User";
+            }
+            else
+            {
+                return Unauthorized("Invalid username or password.");
+            }
+
+            var jwtSettings = _configuration.GetSection("Jwt");
+
+            var key = jwtSettings["Key"];
+            var issuer = jwtSettings["Issuer"];
+            var audience = jwtSettings["Audience"];
+
+            if (string.IsNullOrWhiteSpace(key) ||
+                string.IsNullOrWhiteSpace(issuer) ||
+                string.IsNullOrWhiteSpace(audience))
+            {
+                return StatusCode(500, "JWT configuration is incomplete.");
+            }
+
+            var expiryMinutes =
+                int.TryParse(jwtSettings["ExpiryMinutes"], out var minutes)
+                    ? minutes
+                    : 60;
+
+            var claims = new[]
+            {
+                new Claim(ClaimTypes.Name, request.Username),
+                new Claim(ClaimTypes.Role, role),
+                new Claim(JwtRegisteredClaimNames.Jti,
+                    Guid.NewGuid().ToString())
+            };
+
+            var securityKey = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(key));
+
+            var credentials = new SigningCredentials(
+                securityKey,
+                SecurityAlgorithms.HmacSha256);
+
+            var token = new JwtSecurityToken(
+                issuer: issuer,
+                audience: audience,
+                claims: claims,
+                expires: DateTime.UtcNow.AddMinutes(expiryMinutes),
+                signingCredentials: credentials
+            );
+
+            var tokenString = new JwtSecurityTokenHandler()
+                .WriteToken(token);
+
+            return Ok(new
+            {
+                token = tokenString,
+                username = request.Username,
+                role = role,
+                expiresInMinutes = expiryMinutes
+            });
+        }
+    }
+
+    public class LoginRequest
+    {
+        public string Username { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+    }
+}
+
+========================================
+FILE: C:\Users\IP\Desktop\SCM-4247\ServiceA\Controllers\InventoryController.cs
+========================================
+
+using Grpc.Core;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using ServiceB;
+
+namespace ServiceA.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+[Authorize]
+public class InventoryController : ControllerBase
+{
+    private readonly InventoryService.InventoryServiceClient _client;
+
+    public InventoryController(InventoryService.InventoryServiceClient client)
+    {
+        _client = client;
+    }
+
+    [HttpGet("{resourceId}")]
+    public async Task<IActionResult> GetAvailability(string resourceId)
+    {
+        try
+        {
+            var response = await _client.GetAvailabilityAsync(
+                new AvailabilityRequest { ResourceId = resourceId });
+
+            return Ok(response);
+        }
+        catch (RpcException ex)
+        {
+            return HandleGrpcError(ex);
+        }
+    }
+
+    [HttpPost("reserve")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Reserve(ReservationRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.TransactionId) ||
+            string.IsNullOrWhiteSpace(request.ResourceId) ||
+            request.Quantity <= 0)
+        {
+            return BadRequest("Invalid reservation data.");
+        }
+
+        try
+        {
+            var response = await _client.ReserveAsync(request);
+
+            if (!response.Success)
+                return BadRequest(response);
+
+            return Ok(response);
+        }
+        catch (RpcException ex)
+        {
+            return HandleGrpcError(ex);
+        }
+    }
+
+    [HttpPut("adjust")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Adjust(ReservationRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.TransactionId) ||
+            string.IsNullOrWhiteSpace(request.ResourceId) ||
+            request.Quantity <= 0)
+        {
+            return BadRequest("Invalid adjustment data.");
+        }
+
+        try
+        {
+            var response = await _client.AdjustAsync(request);
+
+            if (!response.Success)
+                return BadRequest(response);
+
+            return Ok(response);
+        }
+        catch (RpcException ex)
+        {
+            return HandleGrpcError(ex);
+        }
+    }
+
+    [HttpDelete("release/{transactionId}")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Release(string transactionId)
+    {
+        if (string.IsNullOrWhiteSpace(transactionId))
+            return BadRequest("Transaction ID is required.");
+
+        try
+        {
+            var response = await _client.ReleaseAsync(
+                new ReleaseRequest { TransactionId = transactionId });
+
+            if (!response.Success)
+                return BadRequest(response);
+
+            return Ok(response);
+        }
+        catch (RpcException ex)
+        {
+            return HandleGrpcError(ex);
+        }
+    }
+
+    [HttpPost("reset")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Reset()
+    {
+        try
+        {
+            var response = await _client.ResetAsync(new ResetRequest());
+
+            if (!response.Success)
+                return BadRequest(response);
+
+            return Ok(response);
+        }
+        catch (RpcException ex)
+        {
+            return HandleGrpcError(ex);
+        }
+    }
+
+    private IActionResult HandleGrpcError(RpcException ex)
+    {
+        if (ex.StatusCode == Grpc.Core.StatusCode.NotFound)
+            return NotFound(ex.Status.Detail);
+
+        return StatusCode(
+            StatusCodes.Status503ServiceUnavailable,
+            "Inventory service is unavailable.");
+    }
+}
+
+
+========================================
+FILE: C:\Users\IP\Desktop\SCM-4247\ServiceA\Controllers\TransactionsController.cs
+========================================
+
+using Grpc.Core;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using ServiceA.Data;
+using ServiceA.Models;
+using ServiceB;
+
+namespace ServiceA.Controllers
+{
+    [ApiController]
+    [Route("api/[controller]")]
+    [Authorize]
+    public class TransactionsController : ControllerBase
+    {
+        private readonly TransactionStore _store;
+        private readonly InventoryService.InventoryServiceClient _client;
+        private readonly ServiceA.Data.WebSocketManager _webSocketManager;
+
+        public TransactionsController(
+            TransactionStore store,
+            InventoryService.InventoryServiceClient client,
+            ServiceA.Data.WebSocketManager webSocketManager)
+        {
+            _store = store;
+            _client = client;
+            _webSocketManager = webSocketManager;
+        }
+
+        // POST: api/transactions
+        [HttpPost]
+        public async Task<IActionResult> Create(TransactionRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.TransactionId) ||
+                string.IsNullOrWhiteSpace(request.ResourceId) ||
+                request.Quantity <= 0)
+            {
+                return BadRequest("Invalid transaction data.");
+            }
+
+            if (_store.Exists(request.TransactionId))
+            {
+                return Conflict("Transaction ID already exists.");
+            }
+
+            try
+            {
+                var response = await _client.ReserveAsync(
+                    new ReservationRequest
+                    {
+                        TransactionId = request.TransactionId,
+                        ResourceId = request.ResourceId,
+                        Quantity = request.Quantity
+                    });
+
+                if (!response.Success)
+                    return BadRequest(response);
+
+                var transaction = new Transaction
+                {
+                    TransactionId = request.TransactionId,
+                    ResourceId = request.ResourceId,
+                    Quantity = request.Quantity,
+                    Status = "Active"
+                };
+
+                _store.Add(transaction);
+
+                await SendNotification(
+                    transaction.TransactionId,
+                    transaction.ResourceId,
+                    "created",
+                    response.Remaining
+                );
+
+                return CreatedAtAction(
+                    nameof(GetById),
+                    new { transactionId = transaction.TransactionId },
+                    transaction);
+            }
+            catch (RpcException ex)
+            {
+                return HandleGrpcError(ex);
+            }
+        }
+
+        // GET: api/transactions/{transactionId}
+        [HttpGet("{transactionId}")]
+        public IActionResult GetById(string transactionId)
+        {
+            var transaction = _store.GetById(transactionId);
+
+            if (transaction == null)
+                return NotFound("Transaction not found.");
+
+            return Ok(transaction);
+        }
+
+        // PUT: api/transactions/{transactionId}
+        [HttpPut("{transactionId}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> Update(
+            string transactionId,
+            TransactionRequest request)
+        {
+            var transaction = _store.GetById(transactionId);
+
+            if (transaction == null)
+                return NotFound("Transaction not found.");
+
+            if (transaction.Status != "Active")
+                return BadRequest("Cannot update a cancelled transaction.");
+
+            if (string.IsNullOrWhiteSpace(request.ResourceId) ||
+                request.Quantity <= 0)
+            {
+                return BadRequest("Invalid transaction data.");
+            }
+
+            if (request.ResourceId != transaction.ResourceId)
+                return BadRequest("Changing the resource is not supported.");
+
+            try
+            {
+                var response = await _client.AdjustAsync(
+                    new ReservationRequest
+                    {
+                        TransactionId = transactionId,
+                        ResourceId = request.ResourceId,
+                        Quantity = request.Quantity
+                    });
+
+                if (!response.Success)
+                    return BadRequest(response);
+
+                _store.Update(transactionId, request.Quantity);
+
+                await SendNotification(
+                    transactionId,
+                    transaction.ResourceId,
+                    "updated",
+                    response.Remaining
+                );
+
+                return Ok(_store.GetById(transactionId));
+            }
+            catch (RpcException ex)
+            {
+                return HandleGrpcError(ex);
+            }
+        }
+
+        // DELETE: api/transactions/{transactionId}
+        [HttpDelete("{transactionId}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> Delete(string transactionId)
+        {
+            var transaction = _store.GetById(transactionId);
+
+            if (transaction == null)
+                return NotFound("Transaction not found.");
+
+            if (transaction.Status != "Active")
+                return BadRequest("Transaction is already cancelled.");
+
+            try
+            {
+                var response = await _client.ReleaseAsync(
+                    new ReleaseRequest
+                    {
+                        TransactionId = transactionId
+                    });
+
+                if (!response.Success)
+                    return BadRequest(response);
+
+                _store.Cancel(transactionId);
+
+                await SendNotification(
+                    transactionId,
+                    transaction.ResourceId,
+                    "cancelled",
+                    response.Remaining
+                );
+
+                return Ok(_store.GetById(transactionId));
+            }
+            catch (RpcException ex)
+            {
+                return HandleGrpcError(ex);
+            }
+        }
+
+        // GET: api/transactions
+        [HttpGet]
+        public IActionResult GetAll()
+        {
+            var transactions = _store.GetAll();
+            return Ok(transactions);
+        }
+
+        private async Task SendNotification(
+            string transactionId,
+            string resourceId,
+            string eventType,
+            int remainingCapacity)
+        {
+            try
+            {
+                await _webSocketManager.NotifyAsync(
+                    resourceId,
+                    new
+                    {
+                        transactionId = transactionId,
+                        resourceId = resourceId,
+                        eventType = eventType,
+                        remainingCapacity = remainingCapacity
+                    });
+            }
+            catch (Exception)
+            {
+                // WebSocket failure should not affect REST operations.
+            }
+        }
+
+        private IActionResult HandleGrpcError(RpcException ex)
+        {
+            if (ex.StatusCode == Grpc.Core.StatusCode.NotFound)
+                return NotFound(ex.Status.Detail);
+
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                "Inventory service is unavailable.");
+        }
+    }
+}
+
+
+========================================
+FILE: C:\Users\IP\Desktop\SCM-4247\ServiceA\Services\AvailabilitySoapService.cs
+========================================
+
+using System.ServiceModel;
+using Grpc.Core;
+using ServiceB;
+
+namespace ServiceA.Services;
+
+[ServiceContract]
+public interface IAvailabilitySoapService
+{
+    [OperationContract]
+    Task<AvailabilitySoapResponse> GetAvailability(string resourceId);
+}
+
+public class AvailabilitySoapService : IAvailabilitySoapService
+{
+    private readonly InventoryService.InventoryServiceClient _client;
+
+    public AvailabilitySoapService(
+        InventoryService.InventoryServiceClient client)
+    {
+        _client = client;
+    }
+
+    public async Task<AvailabilitySoapResponse> GetAvailability(
+        string resourceId)
+    {
+        if (string.IsNullOrWhiteSpace(resourceId))
+        {
+            throw new InvalidOperationException(
+                "Resource ID is required.");
+        }
+
+        try
+        {
+            var result = await _client.GetAvailabilityAsync(
+                new AvailabilityRequest
+                {
+                    ResourceId = resourceId
+                });
+
+            return new AvailabilitySoapResponse
+            {
+                ResourceId = result.ResourceId,
+                Capacity = result.Capacity,
+                Remaining = result.Remaining
+            };
+        }
+        catch (RpcException ex)
+        {
+            if (ex.StatusCode == StatusCode.NotFound)
+            {
+                throw new InvalidOperationException(
+                    "Invalid resource ID.");
+            }
+
+            throw new InvalidOperationException(
+                "Inventory service is unavailable.");
+        }
+    }
+}
+
+public class AvailabilitySoapResponse
+{
+    public string ResourceId { get; set; } = "";
+    public int Capacity { get; set; }
+    public int Remaining { get; set; }
+}
+
+
+========================================
+FILE: C:\Users\IP\Desktop\SCM-4247\ServiceA\Services\OpenApiExamples.cs
+========================================
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
+using System.Text.Json.Nodes;
+
+namespace ServiceA.Services;
+
+public static class OpenApiExamples
+{
+    public static Task Transform(
+        OpenApiOperation operation,
+        OpenApiOperationTransformerContext context,
+        CancellationToken cancellationToken)
+    {
+        string path = context.Description.RelativePath?
+            .TrimStart('/')
+            .ToLowerInvariant() ?? "";
+
+        string method = context.Description.HttpMethod?
+            .ToUpperInvariant() ?? "";
+
+        // Request examples
+        string? requestExample = GetRequestExample(path, method);
+
+        if (requestExample != null &&
+            operation.RequestBody is OpenApiRequestBody requestBody)
+        {
+            foreach (var content in requestBody.Content.Values)
+            {
+                if (content is OpenApiMediaType mediaType)
+                {
+                    mediaType.Example = JsonNode.Parse(requestExample);
+                }
+            }
+        }
+
+        // Response examples
+        string? responseExample = GetResponseExample(path, method);
+
+        if (responseExample != null)
+        {
+            if (path == "api/transactions" && method == "POST")
+            {
+                operation.Responses.Remove("200");
+
+                operation.Responses["201"] = new OpenApiResponse
+                {
+                    Description = "Created",
+                    Content = new Dictionary<string, IOpenApiMediaType>
+                    {
+                        ["application/json"] = new OpenApiMediaType
+                        {
+                            Example = JsonNode.Parse(responseExample)
+                        }
+                    }
+                };
+            }
+            else
+            {
+                SetResponseExample(
+                    operation,
+                    "200",
+                    responseExample);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static string? GetRequestExample(string path, string method)
+    {
+        if (path == "api/auth/login" && method == "POST")
+        {
+            return """
+            {
+              "username": "admin",
+              "password": "admin123"
+            }
+            """;
+        }
+
+        if (path == "api/inventory/reserve" && method == "POST")
+        {
+            return """
+            {
+              "transactionId": "TX-EXAMPLE-001",
+              "resourceId": "4247-R1",
+              "quantity": 5
+            }
+            """;
+        }
+
+        if (path == "api/inventory/adjust" && method == "PUT")
+        {
+            return """
+            {
+              "transactionId": "TX-EXAMPLE-001",
+              "resourceId": "4247-R1",
+              "quantity": 3
+            }
+            """;
+        }
+
+        if (path == "api/transactions" && method == "POST")
+        {
+            return """
+            {
+              "transactionId": "TX-EXAMPLE-002",
+              "resourceId": "4247-R1",
+              "quantity": 5
+            }
+            """;
+        }
+
+        if (path == "api/transactions/{transactionid}" && method == "PUT")
+        {
+            return """
+            {
+              "transactionId": "TX-EXAMPLE-002",
+              "resourceId": "4247-R1",
+              "quantity": 3
+            }
+            """;
+        }
+
+        return null;
+    }
+
+    private static string? GetResponseExample(string path, string method)
+    {
+        if (path == "api/auth/login" && method == "POST")
+        {
+            return """
+            {
+              "token": "<JWT token generated at login>",
+              "username": "admin",
+              "role": "Admin",
+              "expiresInMinutes": 60
+            }
+            """;
+        }
+
+        if (path == "api/inventory/{resourceid}" && method == "GET")
+        {
+            return """
+            {
+              "resourceId": "4247-R1",
+              "capacity": 4267,
+              "remaining": 4262
+            }
+            """;
+        }
+
+        if (path.StartsWith("api/inventory/") &&
+            (method == "POST" || method == "PUT" || method == "DELETE"))
+        {
+            return """
+            {
+              "success": true,
+              "message": "Operation completed successfully",
+              "remaining": 4262
+            }
+            """;
+        }
+
+        if (path == "api/transactions" && method == "POST")
+        {
+            return """
+            {
+              "transactionId": "TX-EXAMPLE-002",
+              "resourceId": "4247-R1",
+              "quantity": 5,
+              "status": "Active",
+              "createdAt": "2026-12-19T12:00:00Z",
+              "updatedAt": "2026-12-19T12:00:00Z"
+            }
+            """;
+        }
+
+        if (path == "api/transactions" && method == "GET")
+        {
+            return """
+            [
+              {
+                "transactionId": "TX-EXAMPLE-002",
+                "resourceId": "4247-R1",
+                "quantity": 5,
+                "status": "Active",
+                "createdAt": "2026-12-19T12:00:00Z",
+                "updatedAt": "2026-12-19T12:00:00Z"
+              }
+            ]
+            """;
+        }
+
+        if (path == "api/transactions/{transactionid}" &&
+            (method == "GET" || method == "PUT" || method == "DELETE"))
+        {
+            return """
+            {
+              "transactionId": "TX-EXAMPLE-002",
+              "resourceId": "4247-R1",
+              "quantity": 5,
+              "status": "Active",
+              "createdAt": "2026-12-19T12:00:00Z",
+              "updatedAt": "2026-12-19T12:00:00Z"
+            }
+            """;
+        }
+
+        return null;
+    }
+
+    private static void SetResponseExample(
+        OpenApiOperation operation,
+        string statusCode,
+        string example)
+    {
+        if (!operation.Responses.TryGetValue(statusCode, out var response))
+        {
+            return;
+        }
+
+        if (response is not OpenApiResponse concreteResponse)
+        {
+            return;
+        }
+
+        concreteResponse.Content ??=
+            new Dictionary<string, IOpenApiMediaType>();
+
+        if (!concreteResponse.Content.TryGetValue(
+            "application/json", out var mediaType) ||
+            mediaType is not OpenApiMediaType concreteMediaType)
+        {
+            concreteMediaType = new OpenApiMediaType();
+
+            concreteResponse.Content["application/json"] =
+                concreteMediaType;
+        }
+
+        concreteMediaType.Example = JsonNode.Parse(example);
+    }
+}
+
+========================================
+FILE: C:\Users\IP\Desktop\SCM-4247\ServiceA\Data\TransactionStore.cs
+========================================
+
+using ServiceA.Models;
+
+namespace ServiceA.Data
+{
+    public class TransactionStore
+    {
+        private readonly List<Transaction> transactions = new List<Transaction>();
+
+        private readonly object lockObject = new object();
+
+        public bool Exists(string transactionId)
+        {
+            lock (lockObject)
+            {
+                return transactions.Any(t =>
+                    t.TransactionId == transactionId);
+            }
+        }
+
+        public Transaction? GetById(string transactionId)
+        {
+            lock (lockObject)
+            {
+                return transactions.FirstOrDefault(t =>
+                    t.TransactionId == transactionId);
+            }
+        }
+
+        public void Add(Transaction transaction)
+        {
+            lock (lockObject)
+            {
+                transactions.Add(transaction);
+            }
+        }
+
+        public void Update(string transactionId, int newQuantity)
+        {
+            lock (lockObject)
+            {
+                Transaction? transaction = transactions.FirstOrDefault(t =>
+                    t.TransactionId == transactionId);
+
+                if (transaction != null)
+                {
+                    transaction.Quantity = newQuantity;
+                    transaction.UpdatedAt = DateTime.UtcNow;
+                }
+            }
+        }
+        public List<Transaction> GetAll()
+        {
+            lock (lockObject)
+            {
+                return transactions.ToList();
+            }
+        }
+        public void Cancel(string transactionId)
+        {
+            lock (lockObject)
+            {
+                Transaction? transaction = transactions.FirstOrDefault(t =>
+                    t.TransactionId == transactionId);
+
+                if (transaction != null)
+                {
+                    transaction.Status = "Cancelled";
+                    transaction.UpdatedAt = DateTime.UtcNow;
+                }
+            }
+        }
+    }
+}
+
+
+========================================
+FILE: C:\Users\IP\Desktop\SCM-4247\ServiceA\Data\WebSocketManager.cs
+========================================
+
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+
+namespace ServiceA.Data;
+
+public class WebSocketManager
+{
+    private readonly ConcurrentDictionary<string, List<WebSocket>> _subscribers = new();
+
+    public void Subscribe(string resourceId, WebSocket socket)
+    {
+        var sockets = _subscribers.GetOrAdd(
+            resourceId,
+            _ => new List<WebSocket>()
+        );
+
+        lock (sockets)
+        {
+            sockets.Add(socket);
+        }
+    }
+
+    public async Task NotifyAsync(string resourceId, object message)
+    {
+        if (!_subscribers.TryGetValue(resourceId, out var sockets))
+            return;
+
+        string json = JsonSerializer.Serialize(message);
+        byte[] bytes = Encoding.UTF8.GetBytes(json);
+
+        List<WebSocket> activeSockets;
+
+        lock (sockets)
+        {
+            sockets.RemoveAll(socket =>
+                socket.State != WebSocketState.Open);
+
+            activeSockets = sockets.ToList();
+        }
+
+        foreach (var socket in activeSockets)
+        {
+            if (socket.State == WebSocketState.Open)
+            {
+                await socket.SendAsync(
+                    new ArraySegment<byte>(bytes),
+                    WebSocketMessageType.Text,
+                    true,
+                    CancellationToken.None
+                );
+            }
+        }
+    }
+
+    public void Remove(WebSocket socket)
+    {
+        foreach (var entry in _subscribers)
+        {
+            lock (entry.Value)
+            {
+                entry.Value.Remove(socket);
+            }
+        }
+    }
+}
+
+
+========================================
+FILE: .\ServiceA\soap-request.xml
+========================================
+<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope
+    xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"
+    xmlns:tem="http://tempuri.org/">
+    <soap:Header/>
+    <soap:Body>
+        <tem:GetAvailability>
+            <tem:resourceId>4247-R1</tem:resourceId>
+        </tem:GetAvailability>
+    </soap:Body>
+</soap:Envelope>
+
+========================================
+FILE: .\ServiceA\soap-response.xml
+========================================
+<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+    <soap:Body>
+        <GetAvailabilityResponse xmlns="http://tempuri.org/">
+            <GetAvailabilityResult>
+                <ResourceId>4247-R1</ResourceId>
+                <Capacity>4267</Capacity>
+                <Remaining>4267</Remaining>
+            </GetAvailabilityResult>
+        </GetAvailabilityResponse>
+    </soap:Body>
+</soap:Envelope>
+
+========================================
+FILE: .\ServiceA\soap-fault.xml
+========================================
+<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+    <soap:Body>
+        <soap:Fault>
+            <faultcode>soap:Client</faultcode>
+            <faultstring>Invalid resource ID.</faultstring>
+        </soap:Fault>
+    </soap:Body>
+</soap:Envelope>
+
+========================================
+FILE: .\ServiceA\AvailabilityService.wsdl
+========================================
+<wsdl:definitions xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="http://tempuri.org/" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:http="http://schemas.microsoft.com/ws/06/2004/policy/http" xmlns:msc="http://schemas.microsoft.com/ws/2005/12/wsdl/contract" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd" xmlns:wsam="http://www.w3.org/2007/05/addressing/metadata" targetNamespace="http://tempuri.org/" name="IAvailabilitySoapService" xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/">
+  <wsdl:types>
+    <xsd:schema elementFormDefault="qualified" targetNamespace="http://tempuri.org/">
+      <xsd:element name="GetAvailability">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element minOccurs="0" maxOccurs="1" name="resourceId" type="xsd:string" />
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="GetAvailabilityResponse">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element minOccurs="0" maxOccurs="1" name="GetAvailabilityResult" type="tns:AvailabilitySoapResponse" />
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:complexType name="AvailabilitySoapResponse">
+        <xsd:sequence>
+          <xsd:element minOccurs="0" maxOccurs="1" name="ResourceId" type="xsd:string" />
+          <xsd:element minOccurs="1" maxOccurs="1" name="Capacity" type="xsd:int" />
+          <xsd:element minOccurs="1" maxOccurs="1" name="Remaining" type="xsd:int" />
+        </xsd:sequence>
+      </xsd:complexType>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="IAvailabilitySoapService_GetAvailability_InputMessage">
+    <wsdl:part name="parameters" element="tns:GetAvailability" />
+  </wsdl:message>
+  <wsdl:message name="IAvailabilitySoapService_GetAvailability_OutputMessage">
+    <wsdl:part name="parameters" element="tns:GetAvailabilityResponse" />
+  </wsdl:message>
+  <wsdl:portType name="IAvailabilitySoapService">
+    <wsdl:operation name="GetAvailability">
+      <wsdl:input message="tns:IAvailabilitySoapService_GetAvailability_InputMessage" />
+      <wsdl:output message="tns:IAvailabilitySoapService_GetAvailability_OutputMessage" />
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="BasicHttpBinding_IAvailabilitySoapService_soap" type="tns:IAvailabilitySoapService">
+    <soap:binding transport="http://schemas.xmlsoap.org/soap/http" />
+    <wsdl:operation name="GetAvailability">
+      <soap:operation soapAction="http://tempuri.org/IAvailabilitySoapService/GetAvailability" style="document" />
+      <wsdl:input>
+        <soap:body use="literal" />
+      </wsdl:input>
+      <wsdl:output>
+        <soap:body use="literal" />
+      </wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="IAvailabilitySoapService">
+    <wsdl:port name="BasicHttpBinding_IAvailabilitySoapService_soap" binding="tns:BasicHttpBinding_IAvailabilitySoapService_soap">
+      <soap:address location="http://127.0.0.1:5101/AvailabilityService.asmx" />
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

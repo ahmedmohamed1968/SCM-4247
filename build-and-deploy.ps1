@@ -1,8 +1,17 @@
 
 $ErrorActionPreference = "Stop"
 
+# Record current Git commit
+$CommitHash = (git rev-parse HEAD).Trim()
+
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($CommitHash)) {
+    throw "Unable to retrieve Git commit hash"
+}
+
+Write-Host "`nGit Commit: $CommitHash" -ForegroundColor Cyan
+
 $ServiceAVersion = "1.0.3"
-$ServiceBVersion = "1.0.1"
+$ServiceBVersion = "1.0.2"
 $Namespace = "scm-4247"
 
 Write-Host "`nSTEP 1: Building .NET solution..." -ForegroundColor Cyan
@@ -160,6 +169,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "`nDeployment completed successfully!" -ForegroundColor Green
+
+Write-Host "`nGit Commit Used: $CommitHash" -ForegroundColor Cyan
 
 Write-Host "`nFinal Deployment Status:" -ForegroundColor Cyan
 kubectl get deployments -n $Namespace
